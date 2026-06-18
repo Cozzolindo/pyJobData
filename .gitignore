@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+
+# Data files
+data/
+
+# Environment
+.env
+venv/
+
+# Logs
+*.log
+
+# VSCode
+.vscode/
