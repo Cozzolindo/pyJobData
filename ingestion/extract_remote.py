@@ -4,19 +4,20 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from pathlib import Path
 from functions.utils import hash_data, generate_filename
-import hashlib
-import os
 
 URL = "https://remotive.com/api/remote-jobs"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 def extract_jobs():
     response = requests.get(URL)
+    response.raise_for_status()
 
     data = response.json()
 
     jobs = data["jobs"]
 
-    base_path = Path(f"../data/raw/source/remotive/{datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%Y-%m-%d")}")
+    today = datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%Y-%m-%d")
+    base_path = PROJECT_ROOT/"data"/"raw"/"source"/"remotive"/today
 
     base_path.mkdir(parents=True, exist_ok=True)
 
@@ -28,13 +29,15 @@ def extract_jobs():
             existing_hash = f.read()
         if existing_hash == hash_data(jobs):
             print("No new jobs found. Exiting.")
-            return
-    
+            return None
+
     with open(file_path, "w") as f:
         json.dump(jobs, f, indent=2)
-    
+
     with open(hash_file, "w") as f:
             f.write(hash_data(jobs))
+
+    return file_path
 
 
 if __name__ == "__main__":
