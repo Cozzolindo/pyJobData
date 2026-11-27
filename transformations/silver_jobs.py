@@ -48,7 +48,7 @@ KEY_COLUMNS = ["source", "job_id"]
 
 BUSINESS_COLUMNS = [
     "url", "title", "company_name", "company_logo_url", "category", "tags", "job_type",
-    "publication_date", "candidate_required_location", "salary_raw", "description_html", "description_text",
+    "publication_date", "candidate_required_location", "salary_raw", 
 ]
 
 SILVER_SCHEMA = T.StructType([
@@ -64,8 +64,8 @@ SILVER_SCHEMA = T.StructType([
     T.StructField("publication_date", T.TimestampType()),
     T.StructField("candidate_required_location", T.StringType()),
     T.StructField("salary_raw", T.StringType()),
-    T.StructField("description_html", T.StringType()),
-    T.StructField("description_text", T.StringType()),
+    # T.StructField("description_html", T.StringType()),
+    # T.StructField("description_text", T.StringType()),
     T.StructField("record_hash", T.StringType()),
     T.StructField("first_seen_at", T.TimestampType()),
     T.StructField("last_seen_at", T.TimestampType()),
@@ -119,8 +119,8 @@ def transform(bronze_df):
         F.to_timestamp(F.col("job.publication_date")).alias("publication_date"),
         clean_text(F.col("job.candidate_required_location")).alias("candidate_required_location"),
         clean_text(F.col("job.salary")).alias("salary_raw"),
-        F.col("job.description").alias("description_html"),
-        html_to_text(F.col("job.description")).alias("description_text"),
+        #F.col("job.description").alias("description_html"),
+        #html_to_text(F.col("job.description")).alias("description_text"),
         "ingested_at",
     ).withColumn(
         "record_hash", F.sha2(F.to_json(F.struct(*BUSINESS_COLUMNS)), 256)
