@@ -1,9 +1,12 @@
 # Python
 __pycache__/
 *.pyc
-
+__init__.py
+pyjobdata.egg-info
+.pytest_cache/
 # Data files
 data/
+
 
 # Environment
 .env

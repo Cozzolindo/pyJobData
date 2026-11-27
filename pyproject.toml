@@ -5,6 +5,9 @@ description = "ELT pipeline ingesting remote IT job postings from the Remotive A
 requires-python = ">=3.10"
 dependencies = [
     "requests>=2.31",
+    # Pinned as a pair: each delta-spark release supports a narrow pyspark range.
+    "pyspark==4.1.1",
+    "delta-spark==4.3.1",
 ]
 
 [project.optional-dependencies]
@@ -14,7 +17,12 @@ dev = [
 ]
 
 [tool.setuptools]
-packages = ["ingestion", "functions"]
+packages = ["ingestion", "functions", "transformations"]
+
+[tool.pytest.ini_options]
+markers = [
+    "spark: tests that start a local SparkSession (need Java 17+)",
+]
 
 [build-system]
 requires = ["setuptools>=68"]
