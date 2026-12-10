@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 import pytest
+from pyspark.sql import functions as F
 
 from functions.config import TIMEZONE
 from ingestion import extract_remote
@@ -69,6 +70,33 @@ def test_transform_casts_and_cleans(spark):
     # The description is intentionally left out of silver for now.
     assert "description" not in row.asDict()
     assert len(row.record_hash) == 64
+
+
+SALARY_CASES = [
+    # raw,                   min,     max,     currency, period
+    ("$25k - $35k",          25000,   35000,   "USD", "year"),
+    ("$57K - $67K",          57000,   67000,   "USD", "year"),
+    ("$20k -$35k",           20000,   35000,   "USD", "year"),
+    ("$35,3k- $52k",         35300,   52000,   "USD", "year"),
+    ("$100,000 - $120,000",  100000,  120000,  "USD", "year"),
+    ("$20-35k",              20000,   35000,   "USD", "year"),
+    ("$3.5k–$5k/month",      3500,    5000,    "USD", "month"),
+    ("$50-$75 /hour",        50,      75,      "USD", "hour"),
+    ("$14 - $20/hour",       14,      20,      "USD", "hour"),
+    ("$14/hour",             14,      14,      "USD", "hour"),
+    ("€60k - €70k",          60000,   70000,   "EUR", "year"),
+    ("$5000",                5000,    5000,    "USD", None),
+    ("Competitive",          None,    None,    None,  None),
+    ("",                     None,    None,    None,  None),
+    (None,                   None,    None,    None,  None),
+]
+
+
+def test_parse_salary(spark):
+    df = spark.createDataFrame([(c[0],) for c in SALARY_CASES], "raw string")
+    got = [tuple(r) for r in df.select(F.col("raw"), *silver_jobs.parse_salary(F.col("raw"))).collect()]
+
+    assert got == [(raw, *(None if v is None else v for v in rest)) for raw, *rest in SALARY_CASES]
 
 
 def test_transform_keeps_latest_snapshot_per_job(spark):
@@ -142,3 +170,16 @@ def test_older_backfill_does_not_overwrite_newer_values(spark):
     assert row.title == "Newer"
     assert row.first_seen_at == as_collected(ts(19))
     assert row.last_seen_at == as_collected(ts(21))
+
+
+def test_run_adds_new_columns_to_existing_table(spark):
+    write_snapshot([make_job(1, salary="$25k - $35k")], ts(21))
+    path = str(silver_jobs.silver_path("jobs"))
+    # A table written before the salary columns existed.
+    legacy = [f for f in silver_jobs.SILVER_SCHEMA.fields if not f.name.startswith("salary_") or f.name == "salary_raw"]
+    spark.createDataFrame([], silver_jobs.T.StructType(legacy)).write.format("delta").save(path)
+
+    silver_jobs.run(spark, "2026-10-21")
+    row = read_silver(spark)[1]
+
+    assert (row.salary_min, row.salary_max, row.salary_period) == (25000, 35000, "year")
