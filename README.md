@@ -120,6 +120,28 @@ No VS Code:
 
 Sem VS Code: `source .venv/bin/activate && jupyter lab`.
 
+**5. Agendamento diário com cron (provisório)**
+
+Enquanto o Airflow não existe, o `cron` do Linux roda bronze e silver uma vez por dia, para ir acumulando histórico. Ele já vem instalado no Ubuntu do WSL. Para conferir se está ativo, use `service cron status`.
+
+Abra o agendador com `crontab -e` e adicione a linha abaixo, que roda todo dia às 9h:
+
+```
+0 9 * * *  cd /mnt/e/Study/pyJobData/pyJobData && mkdir -p logs && .venv/bin/python -m ingestion.extract_remote >> logs/pipeline.log 2>&1 && .venv/bin/python -m transformations.silver_jobs >> logs/pipeline.log 2>&1
+```
+
+- Os cinco campos são minuto, hora, dia do mês, mês e dia da semana. `0 9 * * *` significa "todo dia às 9h00".
+- O cron usa o caminho completo do `.venv/bin/python` porque não ativa o ambiente virtual.
+- A silver só roda se a bronze terminar sem erro (`&&`).
+- A saída vai para `logs/pipeline.log`, que o git ignora (`*.log`). Para acompanhar, use `tail -f logs/pipeline.log`.
+- Para ver o agendamento atual, use `crontab -l`.
+
+Limitações:
+
+- O cron só roda enquanto o WSL estiver ligado. Se o PC estiver desligado ou o WSL fechado na hora marcada, aquela coleta não acontece e não é recuperada depois. Por isso o histórico pode ter falhas em alguns dias.
+- O agendamento fica no `crontab` do usuário, fora do repositório. Ele precisa ser configurado à mão em cada máquina.
+- É uma solução temporária. Quando a DAG do Airflow estiver pronta, remova a linha com `crontab -e`.
+
 ## Testes
 
 ```bash
@@ -148,7 +170,7 @@ Sem Java instalado, os testes de Spark são pulados automaticamente.
 
 ## Próximos passos
 
-1. `Dockerfile` e `docker-compose.yml` com Airflow, e uma DAG diária `extract_remotive >> silver_jobs`.
+1. `Dockerfile` e `docker-compose.yml` com Airflow, e uma DAG diária `extract_remotive >> silver_jobs` substituindo o cron provisório.
 2. Camada gold: demanda por tecnologia (tags), vagas por categoria e localização, faixas salariais (anualizando a partir de `salary_min`/`salary_max` e `salary_period`) e tempo de vida das vagas.
 3. CI com GitHub Actions (pytest e ruff).
 4. Uma segunda fonte de vagas para validar que o padrão de extração se generaliza.
