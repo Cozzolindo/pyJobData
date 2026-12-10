@@ -19,7 +19,7 @@ API Remotive ──► ingestion/extract_remote.py ──► data/bronze/remotiv
 | Camada | O que contém | Como é gravada |
 |---|---|---|
 | **Bronze** | Resposta completa da API, sem alterações, mais metadados da coleta (`source`, `ingested_at`, `http_status`, `record_count`, `payload_hash`). | Um arquivo JSON por coleta. Se o conteúdo for idêntico ao da última coleta do dia, nada é gravado. |
-| **Silver** | Uma linha por vaga `(source, job_id)`, com tipos corrigidos, textos limpos e descrição sem HTML. | `MERGE` em tabela Delta. Rodar duas vezes com os mesmos dados não duplica nada. |
+| **Silver** | Uma linha por vaga `(source, job_id)`, com tipos corrigidos e textos limpos. A descrição da vaga fica só na bronze. | `MERGE` em tabela Delta. Rodar duas vezes com os mesmos dados não duplica nada. |
 | **Gold** | Ainda não implementada. | — |
 
 A tabela silver também guarda `first_seen_at`, `last_seen_at` e `last_updated_at`, o que permite saber por quanto tempo cada vaga ficou publicada e quando ela mudou.

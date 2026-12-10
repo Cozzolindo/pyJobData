@@ -54,7 +54,7 @@ def read_silver(spark):
     return {row.job_id: row for row in spark.read.format("delta").load(str(silver_jobs.silver_path("jobs"))).collect()}
 
 
-def test_transform_casts_cleans_and_strips_html(spark):
+def test_transform_casts_and_cleans(spark):
     write_snapshot([make_job()], ts(21))
     row = silver_jobs.transform(silver_jobs.read_bronze(spark)).collect()[0]
 
@@ -66,8 +66,8 @@ def test_transform_casts_cleans_and_strips_html(spark):
     assert row.salary_raw is None
     # Remotive omits the offset; Spark parses it as UTC (session timezone).
     assert row.publication_date == as_collected(datetime(2026, 10, 11, 20, 17, 27, tzinfo=timezone.utc))
-    assert row.description_text == "Build pipelines & models"
-    assert row.description_html.startswith("<p>")
+    # The description is intentionally left out of silver for now.
+    assert "description" not in row.asDict()
     assert len(row.record_hash) == 64
 
 
