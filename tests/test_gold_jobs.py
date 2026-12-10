@@ -22,6 +22,7 @@ def silver_row(job_id, salary_min=None, salary_max=None, currency=None, period=N
         "source": "remotive", "job_id": job_id, "url": None, "title": f"Job {job_id}",
         "company_name": "Acme", "company_logo_url": None, "category": "Data", "tags": list(tags),
         "job_type": "full_time", "publication_date": DAY_1, "candidate_required_location": location,
+        "required_locations": [x.strip() for x in location.split(",")] if location else [],
         "salary_raw": None, "salary_min": salary_min, "salary_max": salary_max,
         "salary_currency": currency, "salary_period": period, "record_hash": "x",
         "first_seen_at": first_seen, "last_seen_at": last_seen, "last_updated_at": first_seen,

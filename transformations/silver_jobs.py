@@ -48,7 +48,7 @@ KEY_COLUMNS = ["source", "job_id"]
 
 BUSINESS_COLUMNS = [
     "url", "title", "company_name", "company_logo_url", "category", "tags", "job_type",
-    "publication_date", "candidate_required_location", "salary_raw",
+    "publication_date", "candidate_required_location", "required_locations", "salary_raw",
     "salary_min", "salary_max", "salary_currency", "salary_period",
 ]
 
@@ -64,6 +64,7 @@ SILVER_SCHEMA = T.StructType([
     T.StructField("job_type", T.StringType()),
     T.StructField("publication_date", T.TimestampType()),
     T.StructField("candidate_required_location", T.StringType()),
+    T.StructField("required_locations", T.ArrayType(T.StringType())),
     T.StructField("salary_raw", T.StringType()),
     T.StructField("salary_min", T.DoubleType()),
     T.StructField("salary_max", T.DoubleType()),
@@ -95,6 +96,12 @@ def read_bronze(spark, ingestion_date=None):
         .option("pathGlobFilter", "*.json")
         .json(str(path))
     )
+
+
+def split_list(col):
+    # "Americas, LATAM,  Canada" -> ["Americas", "LATAM", "Canada"]; null or blank -> [].
+    items = F.transform(F.split(F.coalesce(col, F.lit("")), ","), lambda x: F.trim(x))
+    return F.array_distinct(F.filter(items, lambda x: x != ""))
 
 
 def clean_text(col):
@@ -179,6 +186,7 @@ def transform(bronze_df):
         clean_text(F.col("job.job_type")).alias("job_type"),
         F.to_timestamp(F.col("job.publication_date")).alias("publication_date"),
         clean_text(F.col("job.candidate_required_location")).alias("candidate_required_location"),
+        split_list(F.col("job.candidate_required_location")).alias("required_locations"),
         clean_text(F.col("job.salary")).alias("salary_raw"),
         *parse_salary(F.col("job.salary")),
         #F.col("job.description").alias("description_html"),

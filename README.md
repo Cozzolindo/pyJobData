@@ -25,10 +25,12 @@ API Remotive ──► ingestion/extract_remote.py ──► data/bronze/remotiv
 | Camada | O que contém | Como é gravada |
 |---|---|---|
 | **Bronze** | Resposta completa da API, sem alterações, mais metadados da coleta (`source`, `ingested_at`, `http_status`, `record_count`, `payload_hash`). | Um arquivo JSON por coleta. Se o conteúdo for idêntico ao da última coleta do dia, nada é gravado. |
-| **Silver** | Uma linha por vaga `(source, job_id)`, com tipos corrigidos, textos limpos e salário separado em mínimo, máximo, moeda e período. A descrição da vaga fica só na bronze. | `MERGE` em tabela Delta. Rodar duas vezes com os mesmos dados não duplica nada. |
+| **Silver** | Uma linha por vaga `(source, job_id)`, com tipos corrigidos, textos limpos, `tags` e localizações em arrays e salário separado em mínimo, máximo, moeda e período. A descrição da vaga fica só na bronze. | `MERGE` em tabela Delta. Rodar duas vezes com os mesmos dados não duplica nada. |
 | **Gold** | Tabelas prontas para o dashboard: salário convertido para reais (R$) por mês, faixas salariais, demanda por tecnologia, vagas por região e tempo de vida das vagas. | Recalculada inteira a partir da silver a cada execução (`overwrite`). Rodar duas vezes dá o mesmo resultado. |
 
 A tabela silver também guarda `first_seen_at`, `last_seen_at` e `last_updated_at`, o que permite saber por quanto tempo cada vaga ficou publicada e quando ela mudou.
+
+A localização exigida vem da API como texto livre (`"Americas, LATAM, Canada"`). A silver guarda o texto original em `candidate_required_location` e a lista em `required_locations` (`["Americas", "LATAM", "Canada"]`): separada por vírgula, sem espaços nas pontas, sem itens vazios ou repetidos. Sem localização, a lista fica vazia, como em `tags`.
 
 Colunas de salário da silver:
 
@@ -46,7 +48,7 @@ Tabelas da gold:
 | `jobs` | vaga | `salary_min_brl_month`, `salary_max_brl_month`, `salary_mid_brl_month`, `salary_band`, `fx_rate_to_brl`, `days_online`, `is_active`, além dos valores originais de salário |
 | `salary_bands` | faixa × categoria × tipo de contrato | `jobs`, `avg_salary_mid_brl_month`, `min_salary_brl_month`, `max_salary_brl_month` |
 | `tag_demand` | tecnologia (tag) | `jobs`, `active_jobs`, `jobs_with_salary`, `avg_salary_mid_brl_month` |
-| `jobs_by_location` | região × categoria × tipo de contrato | `jobs`, `active_jobs` |
+| `jobs_by_location` | região × categoria × tipo de contrato | `jobs`, `active_jobs`. Uma vaga conta uma vez em cada região de `required_locations`; sem localização, entra como `Unspecified` |
 
 Faixas salariais (R$ por mês, pelo ponto médio entre mínimo e máximo): `< 5k`, `5k-10k`, `10k-15k`, `15k-20k`, `20k-30k`, `30k-50k`, `50k+`. A coluna `salary_band_order` serve para ordenar as faixas no dashboard.
 
@@ -65,7 +67,8 @@ transformations/
 seeds/
   fx_rates.csv         cotações fixas usadas pela gold para converter para reais
 tests/                 testes com pytest (os da silver sobem um Spark local)
-rotina_pricipal.ipynb  notebook para explorar bronze e silver
+pipeline.py            rotina principal: roda bronze → silver → gold e imprime as tabelas de saída
+rotina_pricipal.ipynb  notebook que chama o pipeline.py e mostra as tabelas de cada camada
 data/                  dados gerados (ignorado pelo git)
 ```
 
@@ -93,6 +96,16 @@ Ative o ambiente virtual (`source .venv/bin/activate`) em todo terminal novo. Se
 ## Como executar
 
 Rode sempre a partir da raiz do projeto e use `python -m`, para que os imports de `functions.*` funcionem.
+
+**Rotina principal: as três camadas de uma vez**
+
+```bash
+python -m pipeline                 # coleta da API, silver e gold
+python -m pipeline --show          # o mesmo, e imprime as tabelas de saída de cada camada
+python -m pipeline --skip-extract  # não chama a API; recalcula silver e gold a partir da bronze em disco
+```
+
+Roda tudo numa única sessão Spark e para na primeira etapa que falhar. É o que o cron executa, e é o que o notebook chama. As seções abaixo mostram como rodar cada camada separadamente.
 
 **1. Bronze: coletar vagas da API**
 
@@ -140,7 +153,9 @@ EOF
 
 **5. Notebook**
 
-O `rotina_pricipal.ipynb` precisa rodar no Python do WSL, onde estão o Java e o `.venv`. Com o Python do Windows, o Spark falha com `JAVA_GATEWAY_EXITED`, porque não encontra o Java.
+O `rotina_pricipal.ipynb` é a rotina principal em formato de notebook. Ele executa o `pipeline.py` (com a opção de não chamar a API) e imprime, uma célula por camada, as tabelas de saída da bronze, da silver e das quatro tabelas gold. O notebook não tem lógica própria: tudo vem do `pipeline.py`.
+
+Ele precisa rodar no Python do WSL, onde estão o Java e o `.venv`. Com o Python do Windows, o Spark falha com `JAVA_GATEWAY_EXITED`, porque não encontra o Java.
 
 No VS Code:
 
@@ -158,12 +173,12 @@ Enquanto o Airflow não existe, o `cron` do Linux roda bronze, silver e gold uma
 Abra o agendador com `crontab -e` e adicione a linha abaixo, que roda todo dia às 9h:
 
 ```
-0 9 * * *  cd /mnt/e/Study/pyJobData/pyJobData && mkdir -p logs && .venv/bin/python -m ingestion.extract_remote >> logs/pipeline.log 2>&1 && .venv/bin/python -m transformations.silver_jobs >> logs/pipeline.log 2>&1 && .venv/bin/python -m transformations.gold_jobs >> logs/pipeline.log 2>&1
+0 9 * * *  cd /mnt/e/Study/pyJobData/pyJobData && mkdir -p logs && .venv/bin/python -m pipeline >> logs/pipeline.log 2>&1
 ```
 
 - Os cinco campos são minuto, hora, dia do mês, mês e dia da semana. `0 9 * * *` significa "todo dia às 9h00".
 - O cron usa o caminho completo do `.venv/bin/python` porque não ativa o ambiente virtual.
-- Cada etapa só roda se a anterior terminar sem erro (`&&`).
+- O `pipeline` para na primeira etapa que falhar, então a gold nunca é recalculada sobre uma silver com erro. Uma camada nova entra no `pipeline.py`, sem mudar o crontab.
 - A saída vai para `logs/pipeline.log`, que o git ignora (`*.log`). Para acompanhar, use `tail -f logs/pipeline.log`.
 - Para ver o agendamento atual, use `crontab -l`.
 

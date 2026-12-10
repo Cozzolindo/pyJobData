@@ -91,7 +91,7 @@ def build_jobs(silver, fx):
 
     return jobs.select(
         "source", "job_id", "title", "company_name", "category", "job_type", "tags",
-        "candidate_required_location", "publication_date",
+        "candidate_required_location", "required_locations", "publication_date",
         "salary_raw", "salary_currency", "salary_period", "salary_min", "salary_max",
         "fx_rate_to_brl", "fx_rate_date",
         "salary_min_brl_month", "salary_max_brl_month", "salary_mid_brl_month",
@@ -133,12 +133,12 @@ def build_tag_demand(jobs):
 
 
 def build_jobs_by_location(jobs):
-    # "Americas, LATAM, Canada" counts the job once in each listed region.
-    locations = F.split(F.coalesce(F.col("candidate_required_location"), F.lit("Unspecified")), ",")
+    # A job listing ["Americas", "LATAM"] counts once in each region; no location -> "Unspecified".
+    locations = F.when(F.size("required_locations") > 0, F.col("required_locations")).otherwise(
+        F.array(F.lit("Unspecified"))
+    )
     return (
         jobs.select(F.explode(locations).alias("location"), "category", "job_type", "is_active")
-        .withColumn("location", F.trim("location"))
-        .filter(F.col("location") != "")
         .groupBy("location", "category", "job_type")
         .agg(
             F.count("*").alias("jobs"),
